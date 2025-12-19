@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>交互式图片云</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #0a0a0a;
+            touch-action: none; /* 极其重要：防止手机滑动时页面跳动 */
+            user-select: none;
+        }
+
+        #container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+
+        .img-item {
+            position: absolute;
+            object-fit: cover;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            /* 关键：使用 transform-origin 确保从中心放大 */
+            transform-origin: center center;
+            /* 丝滑的过渡动画，0.15s 是手机端手感的黄金分割点 */
+            transition: transform 0.15s ease-out, box-shadow 0.2s;
+            will-change: transform;
+            pointer-events: none;
+            background-color: #222; /* 图片未加载时的底色 */
+        }
+    </style>
+</head>
+<body>
+
+<div id="container"></div>
+
+<script>
+    const container = document.getElementById('container');
+    const images = [];
+    
+    // --- 配置参数 ---
+    const rows = 8;           // 纵向行数
+    const cols = 5;           // 横向列数 (手机端建议 5-6 列)
+    const minBaseSize = 60;   // 随机尺寸最小值
+    const maxBaseSize = 110;  // 随机尺寸最大值
+    const maxDist = 180;      // 触摸影响的半径
+    const maxScale = 2.4;     // 最大的放大倍数
+
+    // 初始化图片库
+    function init() {
+        const screenWidth = window.innerWidth;
+        const screenHeight = window.innerHeight;
+        
+        // 计算网格步长
+        const stepX = screenWidth / cols;
+        const stepY = screenHeight / rows;
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const img = document.createElement('img');
+                
+                // --- 1. 图片来源设置 ---
+                // 使用随机种子获取不同的图，你以后可以改成：`images/pic_${r}_${c}.jpg`
+                img.src = `https://picsum.photos/200/200?random=${r * cols + c}`;
+                img.className = 'img-item';
+                
+                // --- 2. 随机基础尺寸 ---
+                const baseSize = Math.floor(Math.random() * (maxBaseSize - minBaseSize) + minBaseSize);
+                img.style.width = `${baseSize}px`;
+                img.style.height = `${baseSize}px`;
+
+                // --- 3. 网格随机散步 (让分布均匀但不死板) ---
+                // 在网格单元内加入随机偏移
+                const offsetX = (Math.random() - 0.5) * stepX * 0.8;
+                const offsetY = (Math.random() - 0.5) * stepY * 0.8;
+                
+                const posX = (c * stepX) + (stepX / 2) - (baseSize / 2) + offsetX;
+                const posY = (r * stepY) + (stepY / 2) - (baseSize / 2) + offsetY;
+                
+                img.style.left = `${posX}px`;
+                img.style.top = `${posY}px`;
+                
+                container.appendChild(img);
+                
+                // 存储位置信息，减少实时计算开销
+                images.push({
+                    el: img,
+                    centerX: posX + baseSize / 2,
+                    centerY: posY + baseSize / 2
+                });
+            }
+        }
+    }
+
+    // 核心交互逻辑
+    function handleInteract(clientX, clientY) {
+        images.forEach(item => {
+            const dx = clientX - item.centerX;
+            const dy = clientY - item.centerY;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance < maxDist) {
+                // 衰减算法：正相关 + 抛物线衰减
+                // 1.0 (中心) -> 0.0 (边缘)
+                const ratio = 1 - (distance / maxDist);
+                // 使用 power 2 增强中心聚集感，衰减更自然
+                const scale = 1 + (maxScale - 1) * Math.pow(ratio, 2);
+                
+                item.el.style.transform = `scale(${scale})`;
+                item.el.style.zIndex = Math.floor(scale * 100);
+                item.el.style.boxShadow = `0 15px 35px rgba(0,0,0,0.6)`;
+            } else {
+                item.el.style.transform = `scale(1)`;
+                item.el.style.zIndex = 1;
+                item.el.style.boxShadow = `0 4px 10px rgba(0,0,0,0.5)`;
+            }
+        });
+    }
+
+    // 重置
+    function reset() {
+        images.forEach(item => {
+            item.el.style.transform = `scale(1)`;
+            item.el.style.zIndex = 1;
+        });
+    }
+
+    // 事件绑定：手机端 + PC端
+    container.addEventListener('touchstart', (e) => {
+        const t = e.touches[0];
+        handleInteract(t.clientX, t.clientY);
+    });
+
+    container.addEventListener('touchmove', (e) => {
+        // 防止橡皮筋效果
+        e.preventDefault(); 
+        const t = e.touches[0];
+        handleInteract(t.clientX, t.clientY);
+    }, { passive: false });
+
+    container.addEventListener('touchend', reset);
+
+    container.addEventListener('mousemove', (e) => {
+        handleInteract(e.clientX, e.clientY);
+    });
+
+    container.addEventListener('mouseleave', reset);
+
+    // 窗口尺寸改变时重新初始化（可选）
+    window.addEventListener('resize', () => location.reload());
+
+    window.onload = init;
+</script>
+</body>
+</html>
